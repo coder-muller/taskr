@@ -106,3 +106,21 @@ nonisolated enum ListSymbol {
         "flag.fill", "bolt.fill",
     ]
 }
+
+/// How long a completed task stays before it clears itself out. Raw values are days.
+nonisolated enum CleanupInterval: Int, CaseIterable, Identifiable, Sendable {
+    case never = 0
+    case day = 1
+    case week = 7
+    case month = 30
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .never: "Never"
+        case .day: "After 1 day"
+        case .week: "After 7 days"
+        case .month: "After 30 days"
+        }
+    }
+}
