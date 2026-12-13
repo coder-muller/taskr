@@ -25,7 +25,8 @@ enum Zoom {
     static func installKeyMonitor() {
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            // Only the keys that change a shortcut; Caps Lock and the keypad bit don't.
+            let flags = event.modifierFlags.intersection([.command, .shift, .control, .option])
             guard flags == .command || flags == [.command, .shift],
                   let key = event.charactersIgnoringModifiers else { return event }
             switch key {

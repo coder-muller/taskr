@@ -22,7 +22,11 @@ private struct GeneralSettings: View {
             SettingsSection("Appearance") {
                 HStack(spacing: 14) {
                     ForEach(Appearance.allCases) { mode in
-                        AppearanceCard(mode: mode, selected: appearance == mode) { appearance = mode }
+                        AppearanceCard(mode: mode, selected: appearance == mode) {
+                            appearance = mode
+                            // Apply here too: the main window may be closed.
+                            mode.apply()
+                        }
                     }
                 }
             }
