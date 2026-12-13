@@ -1,5 +1,6 @@
 import Foundation
 import os
+import Synchronization
 
 /// On-disk shape. `version` lets a later release migrate old files.
 nonisolated struct StoreFile: Codable, Sendable {
@@ -12,7 +13,9 @@ nonisolated enum Persistence {
     static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.guilherme.taskr", category: "persistence")
 
     static let directory: URL = {
-        let id = Bundle.main.bundleIdentifier ?? "com.guilherme.taskr"
+        // Code running outside the app bundle (a test, a benchmark) has no bundle id. It gets
+        // its own folder so it can never read, overwrite or delete the app's real data.
+        let id = Bundle.main.bundleIdentifier ?? "com.guilherme.taskr.unbundled"
         return URL.applicationSupportDirectory.appending(path: id, directoryHint: .isDirectory)
     }()
     static let dataURL = directory.appending(path: "data.json")
@@ -29,8 +32,13 @@ nonisolated enum Persistence {
     static func encode(_ lists: [TodoList]) throws -> Data {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         return try encoder.encode(StoreFile(lists: lists))
+    }
+
+    static func decode(_ data: Data) throws -> [TodoList] {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(StoreFile.self, from: data).lists
     }
 
     /// Reads the saved lists. A missing file is a fresh start; an unreadable one is moved
@@ -39,10 +47,7 @@ nonisolated enum Persistence {
         let fm = FileManager.default
         guard fm.fileExists(atPath: dataURL.path) else { return [] }
         do {
-            let data = try Data(contentsOf: dataURL)
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
-            return try decoder.decode(StoreFile.self, from: data).lists
+            return try decode(Data(contentsOf: dataURL))
         } catch {
             logger.error("Could not read data.json: \(error.localizedDescription, privacy: .public)")
             let stamp = Int(Date.now.timeIntervalSince1970)
@@ -57,18 +62,39 @@ nonisolated enum Persistence {
         }
     }
 
-    /// Atomic, so a crash mid-write leaves the previous file intact.
-    static func writeSync(_ data: Data) {
-        do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try data.write(to: dataURL, options: .atomic)
-        } catch {
-            logger.error("Could not save data.json: \(error.localizedDescription, privacy: .public)")
+    /// The newest revision on disk. Writes happen under this lock, so a write of an older
+    /// revision that finishes late can never replace a newer file.
+    private static let lastWritten = Mutex(-1)
+
+    /// Atomic, so a crash mid-write leaves the previous file intact. Returns true when the
+    /// file now holds this revision or a newer one.
+    @discardableResult
+    static func writeSync(_ data: Data, revision: Int) -> Bool {
+        lastWritten.withLock { last in
+            if revision < last { return true }
+            do {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                try data.write(to: dataURL, options: .atomic)
+                last = revision
+                return true
+            } catch {
+                logger.error("Could not save data.json: \(error.localizedDescription, privacy: .public)")
+                return false
+            }
         }
     }
 
+    /// Encodes and writes off the main actor, so a big file never stalls the UI. A cancelled
+    /// save (the app is quitting and writes the newer state itself) never lands.
     @concurrent
-    static func write(_ data: Data) async {
-        writeSync(data)
+    static func save(_ lists: [TodoList], revision: Int) async -> Bool {
+        do {
+            let data = try encode(lists)
+            guard !Task.isCancelled else { return false }
+            return writeSync(data, revision: revision)
+        } catch {
+            logger.error("Could not encode lists: \(error.localizedDescription, privacy: .public)")
+            return false
+        }
     }
 }

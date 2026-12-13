@@ -16,6 +16,22 @@ nonisolated struct Todo: Identifiable, Hashable, Codable, Sendable {
     var attachments: [Attachment] = []
 
     var isDone: Bool { completedAt != nil }
+
+    init(id: UUID = UUID(), title: String, completedAt: Date? = nil, attachments: [Attachment] = []) {
+        self.id = id
+        self.title = title
+        self.completedAt = completedAt
+        self.attachments = attachments
+    }
+
+    /// Like `TodoList`: a task saved without attachments (or with a hand-edited file) still loads.
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        title = try c.decode(String.self, forKey: .title)
+        completedAt = try c.decodeIfPresent(Date.self, forKey: .completedAt)
+        attachments = try c.decodeIfPresent([Attachment].self, forKey: .attachments) ?? []
+    }
 }
 
 nonisolated enum TodoFilter: String, CaseIterable, Identifiable, Sendable {

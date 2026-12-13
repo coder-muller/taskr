@@ -1,7 +1,5 @@
 import SwiftUI
 
-enum SearchScope: Hashable { case list, all }
-
 /// A command-palette style search that floats over the window. Opened from the
 /// keyboard many times a day, so it appears and disappears without animation.
 /// The query lives here, so typing never re-renders the task list behind it.
@@ -17,36 +15,9 @@ struct SearchPalette: View {
     @State private var selectedIndex = 0
     @FocusState private var fieldFocused: Bool
 
-    private static let maxHits = 50
-
-    /// Just what a row needs, so a hit doesn't drag a whole task along.
-    private struct Hit: Identifiable {
-        let listID: TodoList.ID
-        let listName: String
-        let listColor: ListColor
-        let id: Todo.ID
-        let title: String
-        let isDone: Bool
-    }
-
-    /// One linear pass over the tasks that stops at the 50th hit.
-    private func search(_ needle: String) -> [Hit] {
-        guard !needle.isEmpty else { return [] }
-        var result: [Hit] = []
-        result.reserveCapacity(Self.maxHits)
-        for list in store.lists where scope == .all || list.id == currentListID {
-            for todo in list.todos where todo.title.localizedStandardContains(needle) {
-                result.append(Hit(listID: list.id, listName: list.name, listColor: list.color,
-                                  id: todo.id, title: todo.title, isDone: todo.isDone))
-                if result.count == Self.maxHits { return result }
-            }
-        }
-        return result
-    }
-
     var body: some View {
         let needle = query.trimmingCharacters(in: .whitespaces)
-        let hits = search(needle)
+        let hits = TodoSearch.hits(for: needle, in: store.lists, scope: scope, currentListID: currentListID)
         VStack(spacing: 0) {
             field(hits)
             if !needle.isEmpty {
@@ -75,7 +46,7 @@ struct SearchPalette: View {
         .onChange(of: scope) { selectedIndex = 0 }
     }
 
-    private func field(_ hits: [Hit]) -> some View {
+    private func field(_ hits: [SearchHit]) -> some View {
         HStack(spacing: 12) {
             Image(systemName: "magnifyingglass")
                 .scaledFont(16, weight: .medium)
@@ -95,7 +66,7 @@ struct SearchPalette: View {
         .padding(.vertical, 16)
     }
 
-    private func results(_ hits: [Hit], needle: String) -> some View {
+    private func results(_ hits: [SearchHit], needle: String) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
@@ -157,7 +128,7 @@ struct SearchPalette: View {
         scope = scope == .all ? .list : .all
     }
 
-    private func open(_ hit: Hit?) {
+    private func open(_ hit: SearchHit?) {
         guard let hit else { return }
         onOpen(hit.listID, hit.id)
     }

@@ -10,10 +10,12 @@ final class Store {
 
     @ObservationIgnored let attachmentsDirectory: URL
     @ObservationIgnored private var saveTask: Task<Void, Never>?
-    @ObservationIgnored private var lastWrite: Task<Void, Never>?
+    @ObservationIgnored private var lastWrite: Task<Bool, Never>?
     /// True between an edit and the write that saves it, so quitting never
     /// rewrites the file for nothing.
     @ObservationIgnored private var isDirty = false
+    /// Bumped by every edit, so a finished write knows whether it saved the latest state.
+    @ObservationIgnored private var revision = 0
     /// The one sleeping task that deletes expired completed tasks; see Cleanup.swift.
     @ObservationIgnored var cleanupTask: Task<Void, Never>?
 
@@ -193,29 +195,28 @@ final class Store {
 
     // MARK: Saving
 
-    /// Waits for a quiet moment (0.4 s), encodes on the main actor, then writes off it.
+    /// Waits for a quiet moment (0.4 s), then encodes and writes off the main actor.
     /// Writes are chained so an older snapshot can never land after a newer one.
     func scheduleSave() {
         isDirty = true
+        revision += 1
         saveTask?.cancel()
         saveTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(400))
             guard !Task.isCancelled, let self else { return }
-            isDirty = false
-            let data: Data
-            do {
-                data = try Persistence.encode(lists)
-            } catch {
-                Persistence.logger.error("Could not encode lists: \(error.localizedDescription, privacy: .public)")
-                return
-            }
+            // `lists` is a value: the snapshot costs nothing and later edits don't touch it.
+            let snapshot = lists
+            let saved = revision
             let previous = lastWrite
             let write = Task {
-                await previous?.value
-                await Persistence.write(data)
+                _ = await previous?.value
+                guard !Task.isCancelled else { return false }
+                return await Persistence.save(snapshot, revision: saved)
             }
             lastWrite = write
-            await write.value
+            let landed = await write.value
+            // Stays dirty until the newest edit is really on disk, so quitting still writes it.
+            if landed, revision == saved { isDirty = false }
         }
     }
 
@@ -223,10 +224,10 @@ final class Store {
     func flush() {
         saveTask?.cancel()
         saveTask = nil
+        lastWrite?.cancel()
         guard isDirty else { return }
-        isDirty = false
         do {
-            Persistence.writeSync(try Persistence.encode(lists))
+            isDirty = !Persistence.writeSync(try Persistence.encode(lists), revision: revision)
         } catch {
             Persistence.logger.error("Could not encode lists: \(error.localizedDescription, privacy: .public)")
         }
