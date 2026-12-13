@@ -18,6 +18,27 @@ nonisolated struct Todo: Identifiable, Hashable, Codable, Sendable {
     var isDone: Bool { completedAt != nil }
 }
 
+nonisolated enum TodoFilter: String, CaseIterable, Identifiable, Sendable {
+    case all, open, done
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .all: "All"
+        case .open: "Open"
+        case .done: "Done"
+        }
+    }
+
+    func includes(_ todo: Todo) -> Bool {
+        switch self {
+        case .all: true
+        case .open: !todo.isDone
+        case .done: todo.isDone
+        }
+    }
+}
+
 nonisolated struct TodoList: Identifiable, Hashable, Codable, Sendable {
     var id = UUID()
     var name: String
