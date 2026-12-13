@@ -37,6 +37,28 @@ struct SidebarView: View {
         .scrollContentBackground(.hidden)
         .contentMargins(.horizontal, 0, for: .scrollContent)
         .environment(\.defaultMinListRowHeight, 24)
+        .safeAreaInset(edge: .top, spacing: 8) {
+            Button {
+                NotificationCenter.default.post(name: .toggleSearch, object: nil)
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 12 * zoom, weight: .medium))
+                        .frame(width: 20 * zoom)
+                    Text("Search").scaledFont(13)
+                    Spacer()
+                    KeyHint("⌘K")
+                }
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .background(.primary.opacity(0.05), in: .rect(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(.primary.opacity(0.06)))
+                .contentShape(.rect)
+            }
+            .buttonStyle(PressableStyle(scale: 0.98))
+            .padding(.top, 2)
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             Button(action: newList) {
                 HStack(spacing: 8) {
