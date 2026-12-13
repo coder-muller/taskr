@@ -9,6 +9,9 @@ final class Store {
     @ObservationIgnored let attachmentsDirectory: URL
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var lastWrite: Task<Void, Never>?
+    /// True between an edit and the write that saves it, so quitting never
+    /// rewrites the file for nothing.
+    @ObservationIgnored private var isDirty = false
 
     /// Loads the saved lists synchronously; the file is small.
     init() {
@@ -26,8 +29,9 @@ final class Store {
         lists.firstIndex { $0.id == listID }
     }
 
+    /// Only the bare file name is used, so a hand-edited data file can't point outside the folder.
     func url(for attachment: Attachment) -> URL {
-        attachmentsDirectory.appending(path: attachment.fileName)
+        attachmentsDirectory.appending(path: (attachment.fileName as NSString).lastPathComponent)
     }
 
     // MARK: Lists
@@ -77,10 +81,12 @@ final class Store {
     /// Waits for a quiet moment (0.4 s), encodes on the main actor, then writes off it.
     /// Writes are chained so an older snapshot can never land after a newer one.
     private func scheduleSave() {
+        isDirty = true
         saveTask?.cancel()
         saveTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(400))
             guard !Task.isCancelled, let self else { return }
+            isDirty = false
             let data: Data
             do {
                 data = try Persistence.encode(lists)
@@ -102,6 +108,8 @@ final class Store {
     func flush() {
         saveTask?.cancel()
         saveTask = nil
+        guard isDirty else { return }
+        isDirty = false
         do {
             Persistence.writeSync(try Persistence.encode(lists))
         } catch {
