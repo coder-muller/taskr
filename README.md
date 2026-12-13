@@ -8,7 +8,7 @@ A small, native to-do app for macOS.
 
 ## Install
 
-Download `Taskr-<version>.zip` from the [latest release](https://github.com/coder-muller/taskr/releases/latest), unzip it and move `Taskr.app` to `/Applications`.
+Download `Taskr-v<version>.zip` from the [latest release](https://github.com/coder-muller/taskr/releases/latest), unzip it and move `Taskr.app` to `/Applications`.
 
 Taskr isn't notarized by Apple, so macOS blocks it the first time you open it. To allow it:
 
