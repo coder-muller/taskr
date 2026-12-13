@@ -1,0 +1,117 @@
+import AppKit
+import Foundation
+import Observation
+
+@Observable
+final class Store {
+    var lists: [TodoList]
+
+    @ObservationIgnored let attachmentsDirectory: URL
+    @ObservationIgnored private var saveTask: Task<Void, Never>?
+    @ObservationIgnored private var lastWrite: Task<Void, Never>?
+
+    /// Loads the saved lists synchronously; the file is small.
+    init() {
+        Persistence.prepareDirectories()
+        lists = Persistence.load()
+        attachmentsDirectory = Persistence.attachmentsURL
+
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification,
+                                               object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.flush() }
+        }
+    }
+
+    func index(of listID: TodoList.ID) -> Int? {
+        lists.firstIndex { $0.id == listID }
+    }
+
+    func url(for attachment: Attachment) -> URL {
+        attachmentsDirectory.appending(path: attachment.fileName)
+    }
+
+    // MARK: Lists
+
+    @discardableResult
+    func addList(named name: String = "New List") -> TodoList.ID {
+        let palette = ListColor.allCases.filter { $0 != .gray }
+        let list = TodoList(name: name, color: palette[lists.count % palette.count])
+        lists.append(list)
+        scheduleSave()
+        return list.id
+    }
+
+    func renameList(_ id: TodoList.ID, to name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let i = index(of: id), !trimmed.isEmpty else { return }
+        lists[i].name = trimmed
+        scheduleSave()
+    }
+
+    func setColor(_ color: ListColor, of id: TodoList.ID) {
+        guard let i = index(of: id) else { return }
+        lists[i].color = color
+        scheduleSave()
+    }
+
+    func setSymbol(_ symbol: String, of id: TodoList.ID) {
+        guard let i = index(of: id) else { return }
+        lists[i].symbol = symbol
+        scheduleSave()
+    }
+
+    func deleteList(_ id: TodoList.ID) {
+        guard let i = index(of: id) else { return }
+        for todo in lists[i].todos { removeFiles(of: todo) }
+        lists.remove(at: i)
+        scheduleSave()
+    }
+
+    func moveLists(from source: IndexSet, to destination: Int) {
+        lists.move(fromOffsets: source, toOffset: destination)
+        scheduleSave()
+    }
+
+    // MARK: Saving
+
+    /// Waits for a quiet moment (0.4 s), encodes on the main actor, then writes off it.
+    /// Writes are chained so an older snapshot can never land after a newer one.
+    private func scheduleSave() {
+        saveTask?.cancel()
+        saveTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled, let self else { return }
+            let data: Data
+            do {
+                data = try Persistence.encode(lists)
+            } catch {
+                Persistence.logger.error("Could not encode lists: \(error.localizedDescription, privacy: .public)")
+                return
+            }
+            let previous = lastWrite
+            let write = Task {
+                await previous?.value
+                await Persistence.write(data)
+            }
+            lastWrite = write
+            await write.value
+        }
+    }
+
+    /// Writes right now, for quitting. Drops any pending debounced save.
+    func flush() {
+        saveTask?.cancel()
+        saveTask = nil
+        do {
+            Persistence.writeSync(try Persistence.encode(lists))
+        } catch {
+            Persistence.logger.error("Could not encode lists: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    private func removeFiles(of todo: Todo) {
+        for attachment in todo.attachments {
+            try? FileManager.default.removeItem(at: url(for: attachment))
+        }
+    }
+}
