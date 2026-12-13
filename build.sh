@@ -22,7 +22,7 @@ build() {
     mkdir -p "$APP/Contents/MacOS"
 
     echo "==> Compiling ${#sources[@]} Swift files"
-    swiftc -O -wmo \
+    swiftc -Osize -wmo \
         -parse-as-library \
         -swift-version 6 \
         -default-isolation MainActor \
