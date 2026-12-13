@@ -2,27 +2,31 @@ import SwiftUI
 
 @main
 struct TaskrApp: App {
+    @State private var store = Store()
+
     var body: some Scene {
         Window("Taskr", id: "main") {
-            PlaceholderView()
+            ContentView()
+                .environment(store)
+                .tint(Theme.accent)
                 .frame(minWidth: 720, minHeight: 480)
         }
         .defaultSize(width: 980, height: 660)
+        .windowToolbarStyle(.unified)
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("New List") { NotificationCenter.default.post(name: .newList, object: nil) }
+                    .keyboardShortcut("n", modifiers: [.command, .shift])
+            }
+            CommandGroup(replacing: .sidebar) {
+                Button("Toggle Sidebar") { NotificationCenter.default.post(name: .toggleSidebar, object: nil) }
+                    .keyboardShortcut("b")
+            }
+        }
     }
 }
 
-private struct PlaceholderView: View {
-    var body: some View {
-        VStack(spacing: 8) {
-            Image(systemName: "checklist")
-                .font(.system(size: 48, weight: .regular))
-                .foregroundStyle(.secondary)
-                .padding(.bottom, 4)
-            Text("Taskr")
-                .font(.title2.weight(.semibold))
-            Text("Your lists will live here.")
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
+extension Notification.Name {
+    static let newList = Notification.Name("taskr.newList")
+    static let toggleSidebar = Notification.Name("taskr.toggleSidebar")
 }
