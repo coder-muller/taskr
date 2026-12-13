@@ -76,6 +76,50 @@ final class Store {
         scheduleSave()
     }
 
+    // MARK: Todos
+
+    func addTodo(_ title: String, to listID: TodoList.ID) {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let i = index(of: listID), !trimmed.isEmpty else { return }
+        lists[i].todos.insert(Todo(title: trimmed), at: 0)
+        scheduleSave()
+    }
+
+    func update(_ todoID: Todo.ID, in listID: TodoList.ID, _ change: (inout Todo) -> Void) {
+        guard let l = index(of: listID),
+              let t = lists[l].todos.firstIndex(where: { $0.id == todoID }) else { return }
+        change(&lists[l].todos[t])
+        scheduleSave()
+    }
+
+    func toggle(_ todoID: Todo.ID, in listID: TodoList.ID) {
+        update(todoID, in: listID) { $0.completedAt = $0.isDone ? nil : .now }
+    }
+
+    func deleteTodos(_ ids: Set<Todo.ID>, in listID: TodoList.ID) {
+        guard let l = index(of: listID), !ids.isEmpty else { return }
+        for todo in lists[l].todos where ids.contains(todo.id) { removeFiles(of: todo) }
+        lists[l].todos.removeAll { ids.contains($0.id) }
+        scheduleSave()
+    }
+
+    /// Moves todos inside a filtered view. The visible items are reordered and put
+    /// back into the slots they already occupied, so hidden items keep their place.
+    func moveTodos(visible: [Todo.ID], from source: IndexSet, to destination: Int, in listID: TodoList.ID) {
+        guard let l = index(of: listID) else { return }
+        var reordered = visible
+        reordered.move(fromOffsets: source, toOffset: destination)
+
+        let visibleSet = Set(visible)
+        let byID = Dictionary(lists[l].todos.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var queue = reordered.makeIterator()
+        lists[l].todos = lists[l].todos.map { todo in
+            guard visibleSet.contains(todo.id), let next = queue.next(), let moved = byID[next] else { return todo }
+            return moved
+        }
+        scheduleSave()
+    }
+
     // MARK: Saving
 
     /// Waits for a quiet moment (0.4 s), encodes on the main actor, then writes off it.
