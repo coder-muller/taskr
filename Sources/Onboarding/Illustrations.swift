@@ -38,7 +38,7 @@ struct ListsIllustration: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.tertiary)
                     .padding(.bottom, 4)
-                PhaseAnimator([0, 1, 2], trigger: true) { selected in
+                PhaseAnimator([0, 1, 2]) { selected in
                     VStack(spacing: 2) {
                         ForEach(names.indices, id: \.self) { i in
                             HStack {
@@ -65,7 +65,7 @@ struct ListsIllustration: View {
 struct TasksIllustration: View {
     var body: some View {
         MiniWindow {
-            PhaseAnimator([false, true], trigger: true) { done in
+            PhaseAnimator([false, true]) { done in
                 VStack(alignment: .leading, spacing: 12) {
                     MiniTask(title: "Send the roadmap", done: done)
                     MiniTask(title: "Pick a frame for the photo", done: false, thumbnails: true)
@@ -133,7 +133,7 @@ struct SearchIllustration: View {
     }
 
     private var palette: some View {
-        PhaseAnimator(Array(0...query.count), trigger: true) { typed in
+        PhaseAnimator(Array(0...query.count)) { typed in
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)

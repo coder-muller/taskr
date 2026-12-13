@@ -35,7 +35,12 @@ struct OnboardingView: View {
         .focusEffectDisabled()
         .onKeyPress(.return) { advance(); return .handled }
         .onKeyPress(.leftArrow) { guard !nameFocused else { return .ignored }; back(); return .handled }
-        .onKeyPress(.rightArrow) { guard !nameFocused else { return .ignored }; advance(); return .handled }
+        .onKeyPress(.rightArrow) {
+            // The last step finishes onboarding; only Return or the button should do that.
+            guard !nameFocused, step < lastStep else { return .ignored }
+            advance()
+            return .handled
+        }
         .onExitCommand { onFinish(nil) }
     }
 
