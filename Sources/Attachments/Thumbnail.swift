@@ -34,9 +34,10 @@ nonisolated final class ThumbnailCache: @unchecked Sendable {
         return cache
     }()
 
-    /// Files QuickLook could not render (missing, corrupt, unsupported). Bounded like the other.
-    private let failed: NSCache<NSURL, NSNumber> = {
-        let cache = NSCache<NSURL, NSNumber>()
+    /// Files QuickLook could not render, and when. Retried after a minute, in case the
+    /// failure was passing (a file still being copied, a busy QuickLook). Bounded like the other.
+    private let failed: NSCache<NSURL, NSDate> = {
+        let cache = NSCache<NSURL, NSDate>()
         cache.countLimit = 500
         return cache
     }()
@@ -50,19 +51,26 @@ nonisolated final class ThumbnailCache: @unchecked Sendable {
     @concurrent
     func thumbnail(for request: ThumbnailRequest) async -> CGImage? {
         if let hit = cached(request) { return hit }
-        if failed.object(forKey: request.url as NSURL) != nil { return nil }
+        if let when = failed.object(forKey: request.url as NSURL), when.timeIntervalSinceNow > -60 { return nil }
         let generator = QLThumbnailGenerator.Request(
             fileAt: request.url, size: CGSize(width: request.side, height: request.side),
             scale: request.scale, representationTypes: .thumbnail)
         do {
-            let representation = try await QLThumbnailGenerator.shared.generateBestRepresentation(for: generator)
+            // QuickLook doesn't stop on Swift cancellation by itself; tell it, so a thumbnail
+            // that scrolled away stops generating.
+            nonisolated(unsafe) let pending = generator
+            let representation = try await withTaskCancellationHandler {
+                try await QLThumbnailGenerator.shared.generateBestRepresentation(for: pending)
+            } onCancel: {
+                QLThumbnailGenerator.shared.cancel(pending)
+            }
             let image = representation.cgImage
             cache.setObject(Entry(image: image, pixels: request.pixels), forKey: request.url as NSURL,
                             cost: image.bytesPerRow * image.height)
             return image
         } catch {
             if !(error is CancellationError) {
-                failed.setObject(true, forKey: request.url as NSURL)
+                failed.setObject(NSDate(), forKey: request.url as NSURL)
                 Persistence.logger.error("No thumbnail for \(request.url.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)")
             }
             return nil
