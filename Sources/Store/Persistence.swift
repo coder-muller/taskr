@@ -13,7 +13,9 @@ nonisolated enum Persistence {
     static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.guilherme.taskr", category: "persistence")
 
     static let directory: URL = {
-        let id = Bundle.main.bundleIdentifier ?? "com.guilherme.taskr"
+        // Code running outside the app bundle (a test, a benchmark) has no bundle id. It gets
+        // its own folder so it can never read, overwrite or delete the app's real data.
+        let id = Bundle.main.bundleIdentifier ?? "com.guilherme.taskr.unbundled"
         return URL.applicationSupportDirectory.appending(path: id, directoryHint: .isDirectory)
     }()
     static let dataURL = directory.appending(path: "data.json")
