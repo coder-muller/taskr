@@ -1,6 +1,8 @@
 import AppKit
 import Foundation
 import Observation
+import SwiftUI
+import UniformTypeIdentifiers
 
 @Observable
 final class Store {
@@ -29,9 +31,16 @@ final class Store {
         lists.firstIndex { $0.id == listID }
     }
 
-    /// Only the bare file name is used, so a hand-edited data file can't point outside the folder.
     func url(for attachment: Attachment) -> URL {
-        attachmentsDirectory.appending(path: (attachment.fileName as NSString).lastPathComponent)
+        Self.url(for: attachment, in: attachmentsDirectory)
+    }
+
+    /// Only a bare file name is used, so a hand-edited data file can never point
+    /// outside the Attachments folder (and never at the folder itself).
+    nonisolated static func url(for attachment: Attachment, in directory: URL) -> URL {
+        var name = (attachment.fileName as NSString).lastPathComponent
+        if name.isEmpty || name == "." || name == ".." { name = "invalid-\(attachment.id.uuidString)" }
+        return directory.appending(path: name)
     }
 
     // MARK: Lists
@@ -78,11 +87,16 @@ final class Store {
 
     // MARK: Todos
 
-    func addTodo(_ title: String, to listID: TodoList.ID) {
+    /// Adds the task right away; its files are copied in the background and show up when done.
+    func addTodo(_ title: String, attachments urls: [URL] = [], to listID: TodoList.ID) {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let i = index(of: listID), !trimmed.isEmpty else { return }
-        lists[i].todos.insert(Todo(title: trimmed), at: 0)
+        let todo = Todo(title: trimmed)
+        lists[i].todos.insert(todo, at: 0)
         scheduleSave()
+        if !urls.isEmpty {
+            Task { await attach(urls, to: todo.id, in: listID) }
+        }
     }
 
     func update(_ todoID: Todo.ID, in listID: TodoList.ID, _ change: (inout Todo) -> Void) {
@@ -118,6 +132,57 @@ final class Store {
             return moved
         }
         scheduleSave()
+    }
+
+    // MARK: Attachments
+
+    /// Images and videos are the only files a task can hold.
+    nonisolated static func mediaKind(of url: URL) -> Attachment.Kind? {
+        // Local files only: a link dragged from a browser is not something we can copy.
+        guard url.isFileURL, !url.hasDirectoryPath,
+              let type = UTType(filenameExtension: url.pathExtension) else { return nil }
+        if type.conforms(to: .image) { return .image }
+        if type.conforms(to: .movie) || type.conforms(to: .video) { return .video }
+        return nil
+    }
+
+    /// Copies the files into the Attachments folder off the main actor, then adds them to
+    /// the task. Files are never referenced in place.
+    func attach(_ urls: [URL], to todoID: Todo.ID, in listID: TodoList.ID) async {
+        let added = await Self.copyIntoAttachments(urls, to: attachmentsDirectory)
+        guard !added.isEmpty else { return }
+        guard let l = index(of: listID), lists[l].todos.contains(where: { $0.id == todoID }) else {
+            // The task went away while the copy ran.
+            for attachment in added { try? FileManager.default.removeItem(at: url(for: attachment)) }
+            return
+        }
+        withAnimation(.snappy(duration: 0.25)) {
+            update(todoID, in: listID) { $0.attachments.append(contentsOf: added) }
+        }
+    }
+
+    func removeAttachment(_ attachment: Attachment, from todoID: Todo.ID, in listID: TodoList.ID) {
+        try? FileManager.default.removeItem(at: url(for: attachment))
+        update(todoID, in: listID) { $0.attachments.removeAll { $0.id == attachment.id } }
+    }
+
+    @concurrent
+    private nonisolated static func copyIntoAttachments(_ urls: [URL], to directory: URL) async -> [Attachment] {
+        var added: [Attachment] = []
+        for url in urls {
+            guard let kind = mediaKind(of: url) else { continue }
+            let accessing = url.startAccessingSecurityScopedResource()
+            defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+
+            let name = "\(UUID().uuidString).\(url.pathExtension.lowercased())"
+            do {
+                try FileManager.default.copyItem(at: url, to: directory.appending(path: name))
+                added.append(Attachment(fileName: name, kind: kind))
+            } catch {
+                Persistence.logger.error("Could not copy \(url.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            }
+        }
+        return added
     }
 
     // MARK: Saving
