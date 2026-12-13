@@ -9,6 +9,9 @@ struct TodoListView: View {
     /// Tasks just checked while the Open filter is on stay visible for a moment,
     /// so the check mark lands before the row leaves.
     @State private var lingering = Set<Todo.ID>()
+    /// Files dropped on the panel but not on a task, waiting in the composer.
+    @State private var pending: [URL] = []
+    @State private var dropTargeted = false
 
     var body: some View {
         let list = store.index(of: listID).map { store.lists[$0] }
@@ -33,15 +36,22 @@ struct TodoListView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            ComposerView(accent: color) { title in
+            ComposerView(accent: color, pending: $pending, dropTargeted: dropTargeted) { title, files in
                 // A new task is open, so the Done filter would hide it; show everything instead.
                 if filter == .done { filter = .all }
-                withAnimation(.snappy(duration: 0.25)) { store.addTodo(title, to: listID) }
+                withAnimation(.snappy(duration: 0.25)) { store.addTodo(title, attachments: files, to: listID) }
             }
             .padding(.horizontal, 20)
             .padding(.top, 8)
             .padding(.bottom, 16)
         }
+        .dropDestination(for: URL.self) { urls, _ in
+            let media = urls.filter { Store.mediaKind(of: $0) != nil && !pending.contains($0) }
+            guard !media.isEmpty else { return false }
+            withAnimation(.snappy(duration: 0.25)) { pending.append(contentsOf: media) }
+            NotificationCenter.default.post(name: .focusComposer, object: nil)
+            return true
+        } isTargeted: { dropTargeted = $0 }
         .tint(color)
     }
 
@@ -54,6 +64,13 @@ struct TodoListView: View {
                         onRename: { title in store.update(todo.id, in: listID) { $0.title = title } },
                         onDelete: {
                             withAnimation(.snappy(duration: 0.2)) { store.deleteTodos([todo.id], in: listID) }
+                        },
+                        attachmentsDirectory: store.attachmentsDirectory,
+                        onAttach: { urls in Task { await store.attach(urls, to: todo.id, in: listID) } },
+                        onRemoveAttachment: { attachment in
+                            withAnimation(.snappy(duration: 0.2)) {
+                                store.removeAttachment(attachment, from: todo.id, in: listID)
+                            }
                         })
                     .equatable()
                     .tag(todo.id)
