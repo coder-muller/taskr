@@ -14,6 +14,8 @@ final class Store {
     /// True between an edit and the write that saves it, so quitting never
     /// rewrites the file for nothing.
     @ObservationIgnored private var isDirty = false
+    /// The one sleeping task that deletes expired completed tasks; see Cleanup.swift.
+    @ObservationIgnored var cleanupTask: Task<Void, Never>?
 
     /// Loads the saved lists synchronously; the file is small.
     init() {
@@ -25,6 +27,8 @@ final class Store {
                                                object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.flush() }
         }
+
+        sweepOrphans()
     }
 
     func index(of listID: TodoList.ID) -> Int? {
@@ -102,8 +106,10 @@ final class Store {
     func update(_ todoID: Todo.ID, in listID: TodoList.ID, _ change: (inout Todo) -> Void) {
         guard let l = index(of: listID),
               let t = lists[l].todos.firstIndex(where: { $0.id == todoID }) else { return }
+        let wasDone = lists[l].todos[t].completedAt
         change(&lists[l].todos[t])
         scheduleSave()
+        if lists[l].todos[t].completedAt != wasDone { scheduleCleanup() }
     }
 
     func toggle(_ todoID: Todo.ID, in listID: TodoList.ID) {
@@ -189,7 +195,7 @@ final class Store {
 
     /// Waits for a quiet moment (0.4 s), encodes on the main actor, then writes off it.
     /// Writes are chained so an older snapshot can never land after a newer one.
-    private func scheduleSave() {
+    func scheduleSave() {
         isDirty = true
         saveTask?.cancel()
         saveTask = Task { [weak self] in
