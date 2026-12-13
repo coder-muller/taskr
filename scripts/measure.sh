@@ -61,6 +61,8 @@ PIDS=()
 cleanup() {
     local pid
     for pid in ${PIDS[@]+"${PIDS[@]}"}; do kill -9 "$pid" 2>/dev/null || true; done
+    # A launch that timed out never reported its pid; the path only matches the bench copy.
+    pkill -9 -f "$BENCH_EXE" 2>/dev/null || true
     rm -rf "$DATA_DIR" \
         "$HOME/Library/Caches/$BENCH_ID" \
         "$HOME/Library/HTTPStorages/$BENCH_ID" \
@@ -211,7 +213,7 @@ for (key, needle) in [("search_none_ms", "qzxv"), ("search_rare_ms", "zebra"), (
 }
 SWIFT
 
-xcrun swiftc "${SWIFT_FLAGS[@]}" "$WORK/launch.swift" -o "$WORK/launch" 2>&1 | grep -v '^$' || true
+xcrun swiftc "${SWIFT_FLAGS[@]}" "$WORK/launch.swift" -o "$WORK/launch"
 xcrun swiftc "${SWIFT_FLAGS[@]}" \
     "$ROOT/Sources/Model/Models.swift" "$ROOT/Sources/Shared/Theme.swift" \
     "$ROOT/Sources/Store/Persistence.swift" "$ROOT/Sources/Search/TodoSearch.swift" \
