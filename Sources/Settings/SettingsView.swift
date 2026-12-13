@@ -4,6 +4,7 @@ struct SettingsView: View {
     var body: some View {
         TabView {
             Tab("General", systemImage: "gearshape") { GeneralSettings() }
+            Tab("Tasks", systemImage: "checklist") { TaskSettings() }
             Tab("About", systemImage: "info.circle") { AboutSettings() }
         }
         .scenePadding()
@@ -53,6 +54,36 @@ private struct GeneralSettings: View {
         } set: { index in
             zoom = Zoom.steps[Int(index.rounded())]
         }
+    }
+}
+
+// MARK: - Tasks
+
+private struct TaskSettings: View {
+    @AppStorage(CleanupInterval.key) private var cleanup = CleanupInterval.never
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            SettingsSection("Delete completed tasks",
+                            detail: cleanup == .never
+                                ? "Completed tasks stay until you delete them."
+                                : "Tasks and their attachments are deleted once they’ve been done for longer than this.") {
+                Picker("Delete completed tasks", selection: $cleanup) {
+                    ForEach(CleanupInterval.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.radioGroup)
+                .labelsHidden()
+            }
+
+            SettingsSection("Attachments", detail: "Images and videos are copied into Taskr, so they stay even if you move the original.") {
+                Button("Show Attachments in Finder") {
+                    Persistence.prepareDirectories()
+                    NSWorkspace.shared.open(Persistence.attachmentsURL)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(8)
     }
 }
 

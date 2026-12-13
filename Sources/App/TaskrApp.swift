@@ -6,6 +6,8 @@ struct TaskrApp: App {
     @AppStorage("appearance") private var appearance = Appearance.system
     @AppStorage(Zoom.key) private var zoom = 1.0
     @AppStorage("hasSeenOnboarding") private var hasSeenOnboarding = false
+    @AppStorage(CleanupInterval.key) private var cleanup = CleanupInterval.never
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         Zoom.installKeyMonitor()
@@ -33,6 +35,9 @@ struct TaskrApp: App {
             .environment(store)
             .environment(\.zoom, zoom)
             .onChange(of: appearance, initial: true) { _, mode in mode.apply() }
+            // Launch (initial), a changed setting, and coming back to the app.
+            .onChange(of: cleanup, initial: true) { store.runCleanup() }
+            .onChange(of: scenePhase) { _, phase in if phase == .active { store.runCleanup() } }
             .tint(Theme.accent)
             .frame(minWidth: 720, minHeight: 480)
         }
