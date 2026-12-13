@@ -7,6 +7,9 @@ struct ContentView: View {
     @AppStorage("sidebarVisible") private var sidebarVisible = true
     @AppStorage("sidebarWidth") private var sidebarWidth = 220.0
     @AppStorage("selectedListID") private var selectedListID = ""
+    @State private var searching = false
+    /// A task the search palette asked to show; the task view clears it once revealed.
+    @State private var reveal: Todo.ID?
     @State private var dragStartWidth: Double?
     /// Live width while dragging; saved to defaults once the drag ends.
     @State private var liveWidth: Double?
@@ -34,6 +37,24 @@ struct ContentView: View {
                 .padding(.leading, sidebarVisible ? 0 : 10)
         }
         .background(Theme.chrome(scheme))
+        .overlay {
+            // No animation: this is opened from the keyboard many times a day.
+            if searching {
+                ZStack(alignment: .top) {
+                    Color.black.opacity(scheme == .dark ? 0.35 : 0.12)
+                        .ignoresSafeArea()
+                        .onTapGesture { searching = false }
+                    SearchPalette(currentListID: selection.wrappedValue) { listID, todoID in
+                        selection.wrappedValue = listID
+                        reveal = todoID
+                        searching = false
+                    } onClose: {
+                        searching = false
+                    }
+                    .padding(.top, 70)
+                }
+            }
+        }
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .toolbar(removing: .title)
         .toolbar {
@@ -47,6 +68,7 @@ struct ContentView: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .toggleSidebar)) { _ in toggleSidebar() }
+        .onReceive(NotificationCenter.default.publisher(for: .toggleSearch)) { _ in searching.toggle() }
         .onAppear {
             if selection.wrappedValue.flatMap({ store.index(of: $0) }) == nil {
                 selection.wrappedValue = store.lists.first?.id
@@ -84,7 +106,7 @@ struct ContentView: View {
     private var panel: some View {
         Group {
             if let id = selection.wrappedValue, store.index(of: id) != nil {
-                TodoListView(listID: id)
+                TodoListView(listID: id, reveal: $reveal)
                 .id(id)
             } else {
                 VStack(spacing: 16) {

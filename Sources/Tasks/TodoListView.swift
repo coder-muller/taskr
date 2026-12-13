@@ -3,6 +3,8 @@ import SwiftUI
 struct TodoListView: View {
     @Environment(Store.self) private var store
     let listID: TodoList.ID
+    /// A task the search palette asked to show; cleared once it has been revealed.
+    @Binding var reveal: Todo.ID?
 
     @State private var filter: TodoFilter = .all
     @State private var selection = Set<Todo.ID>()
@@ -12,6 +14,8 @@ struct TodoListView: View {
     /// Files dropped on the panel but not on a task, waiting in the composer.
     @State private var pending: [URL] = []
     @State private var dropTargeted = false
+    /// The task whose row is tinted for a moment after search opened it.
+    @State private var flashing: Todo.ID?
 
     var body: some View {
         let list = store.index(of: listID).map { store.lists[$0] }
@@ -54,11 +58,13 @@ struct TodoListView: View {
             return true
         } isTargeted: { dropTargeted = $0 }
         .tint(color)
+        .onChange(of: reveal, initial: true) { showRevealedTask() }
     }
 
     private func todoList(_ visible: [Todo], color: Color) -> some View {
         let ids = visible.map(\.id)
-        return List(selection: $selection) {
+        return ScrollViewReader { proxy in
+        List(selection: $selection) {
             ForEach(visible) { todo in
                 TodoRow(todo: todo, color: color,
                         onToggle: { toggle(todo.id, isDone: todo.isDone) },
@@ -74,6 +80,11 @@ struct TodoListView: View {
                             }
                         })
                     .equatable()
+                    .background {
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(.tint.opacity(flashing == todo.id ? 0.16 : 0))
+                            .animation(.easeOut(duration: flashing == todo.id ? 0.15 : 0.8), value: flashing)
+                    }
                     .tag(todo.id)
                     .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 2, leading: 12, bottom: 2, trailing: 12))
@@ -95,6 +106,32 @@ struct TodoListView: View {
             selection.removeAll()
         }
         .onChange(of: ids) { _, visibleIDs in selection.formIntersection(visibleIDs) }
+        // Also on `ids`: the filter switch below makes the task visible a pass later.
+        .onChange(of: ids, initial: true) { revealIfVisible(ids, proxy) }
+        .onChange(of: reveal) { revealIfVisible(ids, proxy) }
+        }
+    }
+
+    /// A revealed task hidden by the filter brings the filter back to All first.
+    private func showRevealedTask() {
+        guard let id = reveal, filter != .all,
+              let l = store.index(of: listID),
+              let todo = store.lists[l].todos.first(where: { $0.id == id }),
+              !filter.includes(todo), !lingering.contains(id) else { return }
+        filter = .all
+    }
+
+    private func revealIfVisible(_ ids: [Todo.ID], _ proxy: ScrollViewProxy) {
+        guard let id = reveal, ids.contains(id) else { return }
+        reveal = nil
+        selection = [id]
+        flashing = id
+        // The row may have been created in this very pass; scroll once it is laid out.
+        Task {
+            proxy.scrollTo(id, anchor: .center)
+            try? await Task.sleep(for: .milliseconds(900))
+            if flashing == id { flashing = nil }
+        }
     }
 
     @ViewBuilder
