@@ -10,7 +10,7 @@ final class Store {
 
     @ObservationIgnored let attachmentsDirectory: URL
     @ObservationIgnored private var saveTask: Task<Void, Never>?
-    @ObservationIgnored private var lastWrite: Task<Void, Never>?
+    @ObservationIgnored private var lastWrite: Task<Bool, Never>?
     /// True between an edit and the write that saves it, so quitting never
     /// rewrites the file for nothing.
     @ObservationIgnored private var isDirty = false
@@ -209,14 +209,14 @@ final class Store {
             let saved = revision
             let previous = lastWrite
             let write = Task {
-                await previous?.value
-                guard !Task.isCancelled else { return }
-                await Persistence.save(snapshot)
+                _ = await previous?.value
+                guard !Task.isCancelled else { return false }
+                return await Persistence.save(snapshot, revision: saved)
             }
             lastWrite = write
-            await write.value
-            // Stays dirty until the write lands, so quitting mid-save still writes.
-            if revision == saved, !write.isCancelled { isDirty = false }
+            let landed = await write.value
+            // Stays dirty until the newest edit is really on disk, so quitting still writes it.
+            if landed, revision == saved { isDirty = false }
         }
     }
 
@@ -226,9 +226,8 @@ final class Store {
         saveTask = nil
         lastWrite?.cancel()
         guard isDirty else { return }
-        isDirty = false
         do {
-            Persistence.writeSync(try Persistence.encode(lists))
+            isDirty = !Persistence.writeSync(try Persistence.encode(lists), revision: revision)
         } catch {
             Persistence.logger.error("Could not encode lists: \(error.localizedDescription, privacy: .public)")
         }
