@@ -8,6 +8,8 @@ struct ContentView: View {
     @AppStorage("sidebarWidth") private var sidebarWidth = 220.0
     @AppStorage("selectedListID") private var selectedListID = ""
     @State private var dragStartWidth: Double?
+    /// Live width while dragging; saved to defaults once the drag ends.
+    @State private var liveWidth: Double?
 
     private var selection: Binding<TodoList.ID?> {
         Binding(get: { UUID(uuidString: selectedListID) },
@@ -18,8 +20,8 @@ struct ContentView: View {
         HStack(spacing: 0) {
             SidebarView(selection: selection)
                 .padding(.leading, 10)
-                .frame(width: sidebarWidth * zoom)
-                .frame(width: sidebarVisible ? sidebarWidth * zoom : 0, alignment: .leading)
+                .frame(width: currentWidth * zoom)
+                .frame(width: sidebarVisible ? currentWidth * zoom : 0, alignment: .leading)
                 .clipped()
                 .opacity(sidebarVisible ? 1 : 0)
                 .allowsHitTesting(sidebarVisible)
@@ -52,6 +54,8 @@ struct ContentView: View {
         }
     }
 
+    private var currentWidth: Double { liveWidth ?? sidebarWidth }
+
     private func toggleSidebar() {
         withAnimation(.smooth(duration: 0.28)) { sidebarVisible.toggle() }
     }
@@ -60,17 +64,19 @@ struct ContentView: View {
         Color.clear
             .frame(width: sidebarVisible ? 6 : 0)
             .contentShape(.rect)
-            .onHover { inside in
-                if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
-            }
+            .pointerStyle(.columnResize)
             .gesture(
                 DragGesture(minimumDistance: 1, coordinateSpace: .global)
                     .onChanged { value in
                         let start = dragStartWidth ?? sidebarWidth
                         dragStartWidth = start
-                        sidebarWidth = min(max(start + value.translation.width / zoom, 180), 340)
+                        liveWidth = min(max(start + value.translation.width / zoom, 180), 340)
                     }
-                    .onEnded { _ in dragStartWidth = nil }
+                    .onEnded { _ in
+                        if let liveWidth { sidebarWidth = liveWidth }
+                        liveWidth = nil
+                        dragStartWidth = nil
+                    }
             )
     }
 

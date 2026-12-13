@@ -4,6 +4,7 @@ struct SidebarView: View {
     @Environment(Store.self) private var store
     @Environment(\.zoom) private var zoom
     @Binding var selection: TodoList.ID?
+    @AppStorage("sidebarVisible") private var sidebarVisible = true
 
     @State private var renaming: TodoList.ID?
     @State private var styling: TodoList.ID?
@@ -61,7 +62,12 @@ struct SidebarView: View {
             presenting: pendingDelete
         ) { list in
             Button("Delete List", role: .destructive) {
-                if selection == list.id { selection = store.lists.first { $0.id != list.id }?.id }
+                if selection == list.id, let i = store.index(of: list.id) {
+                    // Land on the neighbor, like Finder and Mail do.
+                    let neighbors = store.lists.indices.filter { $0 != i }
+                    let next = neighbors.first { $0 > i } ?? neighbors.last
+                    selection = next.map { store.lists[$0].id }
+                }
                 store.deleteList(list.id)
             }
         } message: { list in
@@ -124,17 +130,26 @@ struct SidebarView: View {
     }
 
     private func newList() {
+        commitRename()
+        // The name field has to be visible to type into it.
+        if !sidebarVisible { withAnimation(.smooth(duration: 0.28)) { sidebarVisible = true } }
         let id = store.addList()
         selection = id
         draftName = "New List"
         renaming = id
-        renameFocused = true
+        focusRenameField()
     }
 
     private func startRenaming(_ list: TodoList) {
+        commitRename()
         draftName = list.name
         renaming = list.id
-        renameFocused = true
+        focusRenameField()
+    }
+
+    /// The field is inserted in this pass; focus it on the next one so it lands.
+    private func focusRenameField() {
+        Task { renameFocused = true }
     }
 
     private func commitRename() {
