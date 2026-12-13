@@ -11,7 +11,7 @@ struct AttachmentStrip: View {
     @State private var previewURL: URL?
 
     var body: some View {
-        let urls = attachments.map { directory.appending(path: $0.fileName) }
+        let urls = attachments.map { Store.url(for: $0, in: directory) }
         ScrollView(.horizontal) {
             HStack(spacing: 6) {
                 ForEach(Array(zip(attachments, urls)), id: \.0.id) { attachment, url in

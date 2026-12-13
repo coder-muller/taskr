@@ -46,7 +46,8 @@ struct TodoListView: View {
             .padding(.bottom, 16)
         }
         .dropDestination(for: URL.self) { urls, _ in
-            let media = urls.filter { Store.mediaKind(of: $0) != nil && !pending.contains($0) }
+            var seen = Set(pending)
+            let media = urls.filter { Store.mediaKind(of: $0) != nil && seen.insert($0).inserted }
             guard !media.isEmpty else { return false }
             withAnimation(.snappy(duration: 0.25)) { pending.append(contentsOf: media) }
             NotificationCenter.default.post(name: .focusComposer, object: nil)

@@ -31,9 +31,16 @@ final class Store {
         lists.firstIndex { $0.id == listID }
     }
 
-    /// Only the bare file name is used, so a hand-edited data file can't point outside the folder.
     func url(for attachment: Attachment) -> URL {
-        attachmentsDirectory.appending(path: (attachment.fileName as NSString).lastPathComponent)
+        Self.url(for: attachment, in: attachmentsDirectory)
+    }
+
+    /// Only a bare file name is used, so a hand-edited data file can never point
+    /// outside the Attachments folder (and never at the folder itself).
+    nonisolated static func url(for attachment: Attachment, in directory: URL) -> URL {
+        var name = (attachment.fileName as NSString).lastPathComponent
+        if name.isEmpty || name == "." || name == ".." { name = "invalid-\(attachment.id.uuidString)" }
+        return directory.appending(path: name)
     }
 
     // MARK: Lists
@@ -131,7 +138,9 @@ final class Store {
 
     /// Images and videos are the only files a task can hold.
     nonisolated static func mediaKind(of url: URL) -> Attachment.Kind? {
-        guard let type = UTType(filenameExtension: url.pathExtension) else { return nil }
+        // Local files only: a link dragged from a browser is not something we can copy.
+        guard url.isFileURL, !url.hasDirectoryPath,
+              let type = UTType(filenameExtension: url.pathExtension) else { return nil }
         if type.conforms(to: .image) { return .image }
         if type.conforms(to: .movie) || type.conforms(to: .video) { return .video }
         return nil
