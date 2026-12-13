@@ -41,29 +41,6 @@ extension Color {
     }
 }
 
-// MARK: - Zoom
-
-extension EnvironmentValues {
-    /// Interface scale. 1 until the zoom controls arrive.
-    @Entry var zoom: Double = 1
-}
-
-private struct ScaledFont: ViewModifier {
-    @Environment(\.zoom) private var zoom
-    let size: CGFloat
-    let weight: Font.Weight
-
-    func body(content: Content) -> some View {
-        content.font(.system(size: size * zoom, weight: weight))
-    }
-}
-
-extension View {
-    func scaledFont(_ size: CGFloat, weight: Font.Weight = .regular) -> some View {
-        modifier(ScaledFont(size: size, weight: weight))
-    }
-}
-
 // MARK: - Mark
 
 nonisolated struct CheckStroke: Shape {
