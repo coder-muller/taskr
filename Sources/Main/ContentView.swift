@@ -83,14 +83,8 @@ struct ContentView: View {
     @ViewBuilder
     private var panel: some View {
         Group {
-            if let id = selection.wrappedValue, let i = store.index(of: id) {
-                let list = store.lists[i]
-                VStack(spacing: 0) {
-                    ListHeader(list: list)
-                    EmptyState(symbol: "checklist", title: "No tasks yet",
-                               message: "Tasks you add to this list will show up here.")
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
+            if let id = selection.wrappedValue, store.index(of: id) != nil {
+                TodoListView(listID: id)
                 .id(id)
             } else {
                 VStack(spacing: 16) {
@@ -113,26 +107,5 @@ struct ContentView: View {
                 .strokeBorder(Theme.panelBorder(scheme))
         }
         .shadow(color: .black.opacity(scheme == .dark ? 0.25 : 0.04), radius: 6, y: 1)
-    }
-}
-
-private struct ListHeader: View {
-    @Environment(\.zoom) private var zoom
-    let list: TodoList
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 14) {
-            ListIcon(color: list.color, symbol: list.symbol, size: 26 * zoom)
-
-            Text(list.name)
-                .scaledFont(24, weight: .bold)
-                .tracking(-0.4)
-                .lineLimit(1)
-
-            Spacer(minLength: 12)
-        }
-        .padding(.horizontal, 28)
-        .padding(.top, 22)
-        .padding(.bottom, 14)
     }
 }

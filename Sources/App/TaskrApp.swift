@@ -17,6 +17,8 @@ struct TaskrApp: App {
             CommandGroup(replacing: .newItem) {
                 Button("New List") { NotificationCenter.default.post(name: .newList, object: nil) }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
+                Button("New Task") { NotificationCenter.default.post(name: .focusComposer, object: nil) }
+                    .keyboardShortcut("n")
             }
             CommandGroup(replacing: .sidebar) {
                 Button("Toggle Sidebar") { NotificationCenter.default.post(name: .toggleSidebar, object: nil) }
@@ -28,5 +30,6 @@ struct TaskrApp: App {
 
 extension Notification.Name {
     static let newList = Notification.Name("taskr.newList")
+    static let focusComposer = Notification.Name("taskr.focusComposer")
     static let toggleSidebar = Notification.Name("taskr.toggleSidebar")
 }
