@@ -34,6 +34,8 @@ struct TodoListView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             ComposerView(accent: color) { title in
+                // A new task is open, so the Done filter would hide it; show everything instead.
+                if filter == .done { filter = .all }
                 withAnimation(.snappy(duration: 0.25)) { store.addTodo(title, to: listID) }
             }
             .padding(.horizontal, 20)
@@ -69,9 +71,12 @@ struct TodoListView: View {
         .contentMargins(.horizontal, 8, for: .scrollContent)
         .animation(.snappy(duration: 0.25), value: ids)
         .onDeleteCommand {
-            withAnimation(.snappy(duration: 0.2)) { store.deleteTodos(selection, in: listID) }
+            // Only what's on screen: a filter may be hiding selected tasks.
+            let doomed = selection.intersection(ids)
+            withAnimation(.snappy(duration: 0.2)) { store.deleteTodos(doomed, in: listID) }
             selection.removeAll()
         }
+        .onChange(of: ids) { _, visibleIDs in selection.formIntersection(visibleIDs) }
     }
 
     @ViewBuilder

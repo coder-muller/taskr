@@ -111,7 +111,7 @@ final class Store {
         reordered.move(fromOffsets: source, toOffset: destination)
 
         let visibleSet = Set(visible)
-        let byID = Dictionary(uniqueKeysWithValues: lists[l].todos.map { ($0.id, $0) })
+        let byID = Dictionary(lists[l].todos.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var queue = reordered.makeIterator()
         lists[l].todos = lists[l].todos.map { todo in
             guard visibleSet.contains(todo.id), let next = queue.next(), let moved = byID[next] else { return todo }

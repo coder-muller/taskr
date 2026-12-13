@@ -43,6 +43,7 @@ struct TodoRow: View, Equatable {
         .contentShape(.rect)
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.12), value: hovering)
+        .onDisappear { if focused { commit() } }
         .contextMenu {
             Button(todo.isDone ? "Mark as Open" : "Mark as Done", action: onToggle)
             Divider()
@@ -51,7 +52,9 @@ struct TodoRow: View, Equatable {
     }
 
     private func commit() {
-        let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A title is one line; a pasted or typed line break becomes a space.
+        let trimmed = draft.split(whereSeparator: \.isNewline).joined(separator: " ")
+            .trimmingCharacters(in: .whitespaces)
         if trimmed.isEmpty {
             draft = todo.title
         } else if trimmed != todo.title {
