@@ -13,7 +13,9 @@ nonisolated struct ThumbnailRequest: Hashable, Sendable {
 }
 
 /// Thumbnails come from `QLThumbnailGenerator`, which decodes at the requested size
-/// (never the full image) and runs off the main actor. Results are kept in an `NSCache`.
+/// (never the full image) and runs off the main actor. Results are kept in an `NSCache`
+/// bounded by decoded bytes, and files that failed once are remembered so scrolling past
+/// them doesn't ask QuickLook again.
 nonisolated final class ThumbnailCache: @unchecked Sendable {
     static let shared = ThumbnailCache()
 
@@ -28,7 +30,14 @@ nonisolated final class ThumbnailCache: @unchecked Sendable {
 
     private let cache: NSCache<NSURL, Entry> = {
         let cache = NSCache<NSURL, Entry>()
-        cache.countLimit = 300
+        cache.totalCostLimit = 16 * 1024 * 1024
+        return cache
+    }()
+
+    /// Files QuickLook could not render (missing, corrupt, unsupported). Bounded like the other.
+    private let failed: NSCache<NSURL, NSNumber> = {
+        let cache = NSCache<NSURL, NSNumber>()
+        cache.countLimit = 500
         return cache
     }()
 
@@ -41,16 +50,19 @@ nonisolated final class ThumbnailCache: @unchecked Sendable {
     @concurrent
     func thumbnail(for request: ThumbnailRequest) async -> CGImage? {
         if let hit = cached(request) { return hit }
+        if failed.object(forKey: request.url as NSURL) != nil { return nil }
         let generator = QLThumbnailGenerator.Request(
             fileAt: request.url, size: CGSize(width: request.side, height: request.side),
             scale: request.scale, representationTypes: .thumbnail)
         do {
             let representation = try await QLThumbnailGenerator.shared.generateBestRepresentation(for: generator)
             let image = representation.cgImage
-            cache.setObject(Entry(image: image, pixels: request.pixels), forKey: request.url as NSURL)
+            cache.setObject(Entry(image: image, pixels: request.pixels), forKey: request.url as NSURL,
+                            cost: image.bytesPerRow * image.height)
             return image
         } catch {
             if !(error is CancellationError) {
+                failed.setObject(true, forKey: request.url as NSURL)
                 Persistence.logger.error("No thumbnail for \(request.url.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)")
             }
             return nil
@@ -66,10 +78,12 @@ struct Thumbnail: View {
     @State private var image: CGImage?
 
     var body: some View {
+        // A cached thumbnail is shown in the first pass, so it never fades in.
+        let shown = image ?? ThumbnailCache.shared.cached(request)
         ZStack {
             Rectangle().fill(.quaternary)
-            if let image {
-                Image(decorative: image, scale: 1)
+            if let shown {
+                Image(decorative: shown, scale: 1)
                     .resizable()
                     .scaledToFill()
                     .transition(.opacity)
@@ -88,16 +102,16 @@ struct Thumbnail: View {
             RoundedRectangle(cornerRadius: 6).strokeBorder(.primary.opacity(0.08))
         }
         // Starts when the thumbnail appears and is cancelled when it scrolls away.
-        .task(id: ThumbnailRequest(url: url, side: (56 * zoom * 1.5).rounded(), scale: displayScale)) {
-            let request = ThumbnailRequest(url: url, side: (56 * zoom * 1.5).rounded(), scale: displayScale)
-            if let hit = ThumbnailCache.shared.cached(request) {
-                image = hit
-                return
-            }
+        .task(id: request) {
+            guard ThumbnailCache.shared.cached(request) == nil else { return }
             let generated = await ThumbnailCache.shared.thumbnail(for: request)
             guard !Task.isCancelled else { return }
             image = generated
         }
         .animation(.easeOut(duration: 0.15), value: image != nil)
+    }
+
+    private var request: ThumbnailRequest {
+        ThumbnailRequest(url: url, side: (56 * zoom * 1.5).rounded(), scale: displayScale)
     }
 }
