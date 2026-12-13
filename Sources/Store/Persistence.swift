@@ -29,8 +29,13 @@ nonisolated enum Persistence {
     static func encode(_ lists: [TodoList]) throws -> Data {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         return try encoder.encode(StoreFile(lists: lists))
+    }
+
+    static func decode(_ data: Data) throws -> [TodoList] {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(StoreFile.self, from: data).lists
     }
 
     /// Reads the saved lists. A missing file is a fresh start; an unreadable one is moved
@@ -39,10 +44,7 @@ nonisolated enum Persistence {
         let fm = FileManager.default
         guard fm.fileExists(atPath: dataURL.path) else { return [] }
         do {
-            let data = try Data(contentsOf: dataURL)
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
-            return try decoder.decode(StoreFile.self, from: data).lists
+            return try decode(Data(contentsOf: dataURL))
         } catch {
             logger.error("Could not read data.json: \(error.localizedDescription, privacy: .public)")
             let stamp = Int(Date.now.timeIntervalSince1970)
@@ -67,8 +69,16 @@ nonisolated enum Persistence {
         }
     }
 
+    /// Encodes and writes off the main actor, so a big file never stalls the UI. A cancelled
+    /// save (the app is quitting and writes the newer state itself) never lands.
     @concurrent
-    static func write(_ data: Data) async {
-        writeSync(data)
+    static func save(_ lists: [TodoList]) async {
+        do {
+            let data = try encode(lists)
+            guard !Task.isCancelled else { return }
+            writeSync(data)
+        } catch {
+            logger.error("Could not encode lists: \(error.localizedDescription, privacy: .public)")
+        }
     }
 }
